@@ -139,3 +139,27 @@ Activar/Desactivar exige escribir ACTIVAR o DESACTIVAR, usa CSRF y deja rastro e
 No hay botón de ejecutar ahora. Las tres tareas de utilitarios se instalan deshabilitadas hasta el corte; el respaldo de inventario queda habilitado a las 18:00 (ver `/etc/lospaticas/CORTE-HACIENDA.md`).
 Unidades y el wrapper `paticas-tareas-ctl` están en `tareas/systemd/`.
 
+
+## Correo al cliente: bitácora SMTP por comprobante (2026-12-05)
+- Envío: `fe/API/api44/contrib/admin/admin.php` → `ProcesarCorreosPendientes` (Swift Mailer; solo procesa `EMAIL_ENVIADO='NO'`).
+  Cada intento (OK o ERROR, incluso por excepción) se guarda en `dbo.FE_CORREO_LOG` (migración `0007_fe_correo_log.sql`) con fecha,
+  destinatarios, asunto, resultado, destinatarios rechazados, error, servidor, código/respuesta SMTP clave (la de fin de DATA, o el primer error),
+  duración y la **conversación SMTP completa** (`Swift_Plugins_Loggers_ArrayLogger`, líneas `>>` cliente / `<<` servidor).
+  Las credenciales (AUTH LOGIN/PLAIN/CRAM) se ocultan antes de guardar; el log se recorta a 60 000 caracteres. El registro nunca rompe el envío
+  (`fe/API/api44/contrib/admin/correo-log-lib.php`, todo en try/catch con `error_log`).
+- Panel: `api.php?a=doc` devuelve `correo` (estado enviado/falló/pendiente/sin correo, último intento, hasta 30 intentos con su log;
+  `comprobantes/correo-log-lib.php`). En el detalle del comprobante: card **Correo al cliente** en Resumen y pestaña **Correo (N)**.
+- Rollback: `db/rollback/0007_fe_correo_log_rollback.sql` (borra la tabla). No hay retención automática de FE_CORREO_LOG.
+
+### Reenviar correo (botón del detalle, junto a "Reintentar")
+- `POST api.php?a=reenviar_correo` (tipo, numero [, validar=1]; misma autenticación/CSRF que el reintento a Hacienda). Código: `comprobantes/correo-reenvio-lib.php`.
+  No manda SMTP desde la web (mismo patrón que `POS/vistas/modulos/reenviar_factura.php`): pone `EMAIL_ENVIADO='NO'` solo en ese comprobante
+  y el siguiente lote de `ProcesarCorreosPendientes` (cada minuto) lo envía. Solo aceptados por Hacienda, con clave, XML_PATH/PDF_PATH, XML firmado en disco,
+  respuesta de Hacienda, receptor único en `clientes` con correo válido y servicio activo.
+- Límites: 60 s por comprobante (desde el último intento o solicitud en `FE_CORREO_LOG`), máx. 10 correos pendientes en total, máx. 5 solicitudes por minuto en total.
+  Idempotente: si ya está en cola responde "ya en cola". El UPDATE está condicionado al estado actual (dos clics simultáneos encolan una vez).
+- Cada solicitud queda en `FE_CORREO_LOG` (`RESULTADO='SOLICITUD'`, usuario, IP, fecha), en `dbo.BITACORA` y en `acciones.log`.
+- Si el correo ya está pendiente tras un error de envío, el botón pide un "reintento inmediato" (registra la SOLICITUD y reinicia el conteo de fallos).
+- Servicio de envío: tras 5 intentos ERROR seguidos de un comprobante (desde el último OK/SOLICITUD) se reintenta como máximo cada 30 min
+  (`correo_log_en_espera` en `fe/API/api44/contrib/admin/correo-log-lib.php`) para no reintentar cada minuto un correo que siempre falla.
+- Rollback del botón: `/home/administrator/correo-log/ROLLBACK-reenviar-correo.sh`.

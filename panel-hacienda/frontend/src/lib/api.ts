@@ -62,4 +62,5 @@ export interface DocRow {
   tipo: string; numero: string; clave: string; consecutivo: string; fecha: string; fecha_emision: string;
   receptor: string; email: string; total: number | null; estado: Estado; estado_bd: string; correo: string; error: string; pdf: boolean;
   reintento?: { ok: boolean; motivo: string };
+  correo_reenvio?: { puede: boolean; motivo: string; espera_seg: number; codigo: string };
 }

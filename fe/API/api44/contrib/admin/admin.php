@@ -6,6 +6,7 @@ define('DOC_ROOT', dirname(__FILE__, 4));
 global $continuar;
 
 require_once __DIR__ . '/bitacora-lib.php';
+if (is_file(__DIR__ . '/correo-log-lib.php')) { require_once __DIR__ . '/correo-log-lib.php'; } // bitácora SMTP por comprobante (FE_CORREO_LOG)
 
 
 if (PHP_SAPI === 'cli') {
@@ -2515,6 +2516,9 @@ function ProcesarCorreosPendientes($sessionID, $Documento = "", $TipoDoc = "")
             if (bitacora_correo_agotado((string)$Documento, (string)$TipoDoc)) {
                 continue;
             }
+            if (function_exists('correo_log_en_espera') && correo_log_en_espera((string)$TipoDoc, (string)$Documento)) {
+                continue; // 5 fallos SMTP seguidos: reintento cada 30 min (o al pedir "Reenviar correo" en el panel)
+            }
 
             $clave = ObtenerDatoTabla($sessionID, "SELLO_SAT", "DOC_ELECTRONICO_PROCESADO", "NUMERO_DOC", "$Documento");
             if ($clave == "0") {
@@ -2598,6 +2602,8 @@ function ProcesarCorreosPendientes($sessionID, $Documento = "", $TipoDoc = "")
                 $procesar = false; //Pasa al siguiente correo
             }
             if ($procesar) {
+                $correo_ctx = function_exists('correo_log_ctx') ? correo_log_ctx((string)$TipoDoc, (string)$Documento, (string)$clave, trim((string)$correo["CORREO_CLIENTE"]), '') : null;
+              try { // bitácora SMTP: si algo falla se registra y se vuelve a lanzar (el catch externo sigue igual)
                 $host = getDatoCia($sessionID, "MAIL_HOST", $Documento, $TipoDoc);
                 $port = getDatoCia($sessionID, "MAIL_PORT", $Documento, $TipoDoc);
                 $username = getDatoCia($sessionID, "MAIL_USERNAME", $Documento, $TipoDoc);
@@ -2639,6 +2645,11 @@ function ProcesarCorreosPendientes($sessionID, $Documento = "", $TipoDoc = "")
                 // To use the ArrayLogger
                 //$logger = new Swift_Plugins_Loggers_ArrayLogger();
                 //$mailer->registerPlugin(new Swift_Plugins_LoggerPlugin($logger));
+                if ($correo_ctx !== null) { // conversación SMTP completa (credenciales ocultas al guardar)
+                    $correo_ctx['host'] = "$host:$port";
+                    $correo_ctx['logger'] = new Swift_Plugins_Loggers_ArrayLogger(400);
+                    $mailer->registerPlugin(new Swift_Plugins_LoggerPlugin($correo_ctx['logger']));
+                }
 
                 // Create a message
                 $message = new Swift_Message();
@@ -2656,6 +2667,7 @@ function ProcesarCorreosPendientes($sessionID, $Documento = "", $TipoDoc = "")
                     $subject = $subject . " -  AMBIENTE DE PRUEBAS -";
                 }
                 $message->setSubject($subject);
+                if ($correo_ctx !== null) { $correo_ctx['asunto'] = $subject; }
 
                 $cliente = $correo["NOMBRE"];
 
@@ -2712,7 +2724,9 @@ function ProcesarCorreosPendientes($sessionID, $Documento = "", $TipoDoc = "")
                 $message->setBody($html, "text/html");
                 // Send the message
                 $destinatarios = implode(", ", array_map("trim", $mail_receptors));
-                $numSent = $mailer->send($message);
+                $correo_fallidos = [];
+                $numSent = $mailer->send($message, $correo_fallidos);
+                if ($correo_ctx !== null) { $correo_ctx['dest'] = $destinatarios; correo_log_cerrar($correo_ctx, (int)$numSent, (array)$correo_fallidos); }
                 if (!$numSent) {
                     Bitacora($sessionID, "No se pudo enviar el correo del comprobante (destinatario: $destinatarios) " . bitacora_clave_corta($clave), $Documento, $TipoDoc);
                     UpdateMailSend('NO', $clave);
@@ -2723,6 +2737,10 @@ function ProcesarCorreosPendientes($sessionID, $Documento = "", $TipoDoc = "")
                     }
 
                 }
+              } catch (Throwable $exCorreo) {
+                if ($correo_ctx !== null) { correo_log_cerrar($correo_ctx, null, [], $exCorreo); }
+                throw $exCorreo;
+              }
             }
         } catch (Throwable $ex) {
             $docE = isset($Documento) ? (string)$Documento : '';

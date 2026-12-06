@@ -11,6 +11,8 @@ require_once __DIR__ . '/correo/correo-lib.php';
 require_once __DIR__ . '/correo/api-correo.php';
 require_once __DIR__ . '/certificados/cert-lib.php';
 require_once __DIR__ . '/comprobantes/reintento-lib.php';
+require_once __DIR__ . '/comprobantes/correo-log-lib.php';
+require_once __DIR__ . '/comprobantes/correo-reenvio-lib.php';
 $a = $_GET['a'] ?? '';
 try {
     // Sin sesion solo se permite: sesion (token CSRF y estado), login y logout.
@@ -37,6 +39,7 @@ try {
         case 'certificados': ph_json(api_certificados());
         case 'certificado_subir': ph_require_post(); ph_json(api_certificado_subir());
         case 'reintentar': ph_require_post(); ph_json(api_reintentar());
+        case 'reenviar_correo': ph_require_post(); ph_json(api_reenviar_correo());
         case 'servicio': ph_require_post(); ph_json(api_servicio());
         case 'pdf':      api_pdf();
         case 'xml':      api_xml();
@@ -397,7 +400,7 @@ function api_docs(): array
     $st = $db->prepare("SELECT RTRIM(d.TIPO_DOC) TIPO_DOC, RTRIM(d.NUMERO_DOC) NUMERO_DOC, RTRIM(d.SELLO_SAT) SELLO_SAT,
         CONVERT(varchar(19), COALESCE(h.fecha_documento, d.FECHA_HORA), 120) FECHA_HORA,
         RTRIM(d.FECHATIMBRADO) FECHATIMBRADO, RTRIM(d.NIT_RECEPTOR) NIT_RECEPTOR, RTRIM(d.EMAIL_RECEPTOR) EMAIL_RECEPTOR, d.TOTALCOMPROBANTE, RTRIM(d.ESTADO) ESTADO,
-        d.ENVIADO, d.ACEPTADO, RTRIM(d.EMAIL_ENVIADO) EMAIL_ENVIADO, LEFT(d.ULTIMO_ERROR, 300) ULTIMO_ERROR,
+        d.XML_PATH, d.ENVIADO, d.ACEPTADO, RTRIM(d.EMAIL_ENVIADO) EMAIL_ENVIADO, LEFT(d.ULTIMO_ERROR, 300) ULTIMO_ERROR,
         CASE WHEN d.XML_RESPUESTA IS NULL OR d.XML_RESPUESTA = '' THEN 0 ELSE 1 END TIENE_RESP,
         CASE WHEN DATALENGTH(d.PDF) > 0 THEN 1 ELSE 0 END TIENE_PDF, d.PDF_PATH
         $from $where ORDER BY $ord OFFSET $off ROWS FETCH NEXT $size ROWS ONLY");
@@ -415,6 +418,8 @@ function api_docs(): array
             'error' => ph_mask(ph_utf8($r['ULTIMO_ERROR'])),
             'pdf' => (int)$r['TIENE_PDF'] === 1 || ($clave !== '' && ph_dedata_file($r['PDF_PATH'], $r['FECHATIMBRADO'], $clave . '.pdf') !== null),
             'reintento' => (fn($x) => ['ok' => $x[0], 'motivo' => $x[1]])(ph_reintento($r, (string)$r['NUMERO_DOC'])),
+            // Reenviar correo: solo se evalúa en aceptados (el resto lo rechaza la regla de todas formas)
+            'correo_reenvio' => (function () use ($r) { try { $x = ph_correo_reenvio_regla((string)$r['TIPO_DOC'], (string)$r['NUMERO_DOC'], $r); return ['puede' => $x[0], 'motivo' => $x[1], 'espera_seg' => $x[2], 'codigo' => $x[3]]; } catch (Throwable $e) { return ['puede' => false, 'motivo' => 'No se pudo evaluar el reenvío', 'espera_seg' => 0, 'codigo' => 'error']; } })(),
         ];
     }
     return ['ok' => true, 'total' => $total, 'page' => $page, 'size' => $size, 'orden' => $oCol, 'dir' => $oDir, 'rows' => $rows];
@@ -467,6 +472,8 @@ function api_doc(): array
             xml_val($resp, "//*[local-name()='DetalleMensaje']"),
             xml_val($resp, "//*[local-name()='Mensaje']")),
         'xml' => $xml, 'xml_respuesta' => $resp, 'bitacora' => $bit,
+        'correo' => ph_correo_log(ph_db(), $tipo, $num, (string)$r['EMAIL_ENVIADO']),
+        'correo_reenvio' => (function () use ($r, $tipo, $num, $resp) { try { $x = ph_correo_reenvio_regla($tipo, $num, $r + ['TIENE_RESP' => $resp !== '' ? 1 : 0]); return ['puede' => $x[0], 'motivo' => $x[1], 'espera_seg' => $x[2], 'codigo' => $x[3]]; } catch (Throwable $e) { return ['puede' => false, 'motivo' => 'No se pudo evaluar el reenvío', 'espera_seg' => 0, 'codigo' => 'error']; } })(),
         'puede_reintentar' => ($ri = ph_reintento($r + ['TIENE_RESP' => trim((string)$r['XML_RESPUESTA']) !== ''], $num))[0], 'reintento_motivo' => $ri[1],
         'pdf' => doc_pdf($tipo, $num, true) !== null,
         'xml_firmado' => $xml !== '' || ph_dedata_file($r['XML_PATH'], $r['FECHATIMBRADO'], $r['SELLO_SAT'] . '.xml') !== null,
