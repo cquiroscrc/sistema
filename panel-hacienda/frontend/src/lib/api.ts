@@ -45,6 +45,8 @@ export async function apiUpload<T = any>(a: string, form: FormData, reintento = 
   return j as T;
 }
 
+/** Sesion del panel: rol y permisos vienen del servidor (acceso/rbac-lib.php), derivados del perfil del POS. */
+export interface UsuarioSesion { usuario: string; nombre: string; rol?: string | null; rol_etiqueta?: string | null; perfil?: string; permisos: string[] }
 export type Estado = 'aceptado' | 'rechazado' | 'error' | 'pendiente' | 'enviando' | 'reintentar' | string;
 
 export interface MigResumen { total: number | null; pendientes: number | null; nombres: string[]; modificadas: string[]; revisado?: string; error?: string }

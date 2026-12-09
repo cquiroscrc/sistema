@@ -25,7 +25,8 @@ const PH_FALLOS_MAX  = 5;         // intentos fallidos antes de bloquear
 const PH_BLOQUEO_SEG = 900;       // bloqueo de 15 min por usuario y por IP
 // Perfiles (columna acceso de dbo.acc_usuarios, = $_SESSION['perfil'] del POS) que pueden entrar.
 // Ambos se consideran administradores del panel. Comparacion sin mayusculas ni espacios.
-const PH_PERFILES_PERMITIDOS = ['total', 'parcial'];
+// El mapeo perfil POS -> rol del panel (y quien tiene acceso) esta en acceso/rbac-lib.php (PH_ROL_POR_PERFIL).
+require_once __DIR__ . '/acceso/rbac-lib.php';
 
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -96,13 +97,7 @@ function ph_perfil_normalizado(?string $acceso): string
 
 function ph_perfil_permitido(?string $acceso): bool
 {
-    if (!PH_PERFILES_PERMITIDOS) return true;
-    $p = ph_perfil_normalizado($acceso);
-    if ($p === '') return false;
-    foreach (PH_PERFILES_PERMITIDOS as $perm) {
-        if ($p === ph_perfil_normalizado((string)$perm)) return true;
-    }
-    return false;
+    return ph_rol_de_perfil($acceso) !== null;   // tiene acceso si su perfil esta en PH_ROL_POR_PERFIL
 }
 
 /** Perfil de la sesion (y, si se puede, el actual en BD) sigue permitido. */

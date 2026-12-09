@@ -13,15 +13,17 @@ require_once __DIR__ . '/certificados/cert-lib.php';
 require_once __DIR__ . '/comprobantes/reintento-lib.php';
 require_once __DIR__ . '/comprobantes/correo-log-lib.php';
 require_once __DIR__ . '/comprobantes/correo-reenvio-lib.php';
+require_once __DIR__ . '/sinpe/api-sinpe.php';
 $a = $_GET['a'] ?? '';
 try {
     // Sin sesion solo se permite: sesion (token CSRF y estado), login y logout.
     switch ($a) {
-        case 'sesion': ph_json(['ok' => true, 'autenticado' => ph_user() !== '', 'usuario' => ph_user(), 'nombre' => $_SESSION['nombre'] ?? '', 'csrf' => $_SESSION['csrf']]);
-        case 'login':  ph_require_post(); $r = ph_login((string)($_POST['usuario'] ?? ''), (string)($_POST['password'] ?? '')); ph_json($r + ['csrf' => $_SESSION['csrf']], $r['ok'] ? 200 : 401);
+        case 'sesion': ph_json(['ok' => true, 'autenticado' => ph_user() !== '', 'usuario' => ph_user(), 'nombre' => $_SESSION['nombre'] ?? '', 'csrf' => $_SESSION['csrf']] + (ph_user() !== '' ? ph_rbac_info() : []));
+        case 'login':  ph_require_post(); $r = ph_login((string)($_POST['usuario'] ?? ''), (string)($_POST['password'] ?? '')); ph_json($r + ['csrf' => $_SESSION['csrf']] + ($r['ok'] ? ph_rbac_info() : []), $r['ok'] ? 200 : 401);
         case 'logout': ph_require_post(); if (ph_user() !== '') ph_accion('logout'); $_SESSION = []; session_regenerate_id(true); $_SESSION['csrf'] = bin2hex(random_bytes(32)); ph_json(['ok' => true, 'csrf' => $_SESSION['csrf']]);
     }
     ph_require_login();
+    ph_require_permiso($a);   // RBAC (acceso/rbac-lib.php): accion no listada = solo admin; 403 + bitacora si el rol no alcanza
     switch ($a) {
         case 'ping':    ph_json(['ok' => true, 'inactividad_seg' => PH_IDLE_SEG]); // keepalive: lib.php ya renovo 'ultimo'
         case 'resumen': ph_json(api_resumen());
@@ -40,6 +42,14 @@ try {
         case 'certificado_subir': ph_require_post(); ph_json(api_certificado_subir());
         case 'reintentar': ph_require_post(); ph_json(api_reintentar());
         case 'reenviar_correo': ph_require_post(); ph_json(api_reenviar_correo());
+        case 'sinpe_estado':            ph_json(api_sinpe_estado());
+        case 'sinpe_transferencias':    ph_json(api_sinpe_transferencias());
+        case 'sinpe_transferencia':     ph_json(api_sinpe_transferencia());
+        case 'sinpe_cierres':           ph_json(api_sinpe_cierres());   // JSON, o CSV si csv=1 (mismo permiso)
+        case 'sinpe_config':            ph_json(api_sinpe_config());
+        case 'sinpe_config_guardar':    ph_require_post(); ph_json(api_sinpe_config_guardar());
+        case 'sinpe_config_restaurar':  ph_require_post(); ph_json(api_sinpe_config_restaurar());
+        case 'sinpe_config_probar':     ph_require_post(); ph_json(api_sinpe_config_probar());
         case 'servicio': ph_require_post(); ph_json(api_servicio());
         case 'pdf':      api_pdf();
         case 'xml':      api_xml();

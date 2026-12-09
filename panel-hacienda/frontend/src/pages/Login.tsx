@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Receipt, Lock, User, Moon, Sun, ShieldCheck } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, type UsuarioSesion } from '../lib/api';
 import { Button, Input, Label } from '../components/ui';
 
-export default function Login({ onOk, oscuro, onTema }: { onOk: (u: { usuario: string; nombre: string }) => void; oscuro: boolean; onTema: () => void }) {
+export default function Login({ onOk, oscuro, onTema }: { onOk: (u: UsuarioSesion) => void; oscuro: boolean; onTema: () => void }) {
   const [u, setU] = useState(''); const [p, setP] = useState(''); const [err, setErr] = useState(''); const [cargando, setCargando] = useState(false);
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setCargando(true);
     try {
       const j = await api('login', {}, { usuario: u, password: p });
-      if (j.ok) onOk({ usuario: j.usuario, nombre: j.nombre }); else { setErr(j.error || 'No se pudo ingresar'); setP(''); }
+      if (j.ok) onOk({ usuario: j.usuario, nombre: j.nombre, rol: j.rol, rol_etiqueta: j.rol_etiqueta, perfil: j.perfil, permisos: j.permisos ?? [] }); else { setErr(j.error || 'No se pudo ingresar'); setP(''); }
     } finally { setCargando(false); }
   };
   return <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-teal-900 via-slate-900 to-slate-950 p-4">

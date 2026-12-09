@@ -163,3 +163,37 @@ Unidades y el wrapper `paticas-tareas-ctl` están en `tareas/systemd/`.
 - Servicio de envío: tras 5 intentos ERROR seguidos de un comprobante (desde el último OK/SOLICITUD) se reintenta como máximo cada 30 min
   (`correo_log_en_espera` en `fe/API/api44/contrib/admin/correo-log-lib.php`) para no reintentar cada minuto un correo que siempre falla.
 - Rollback del botón: `/home/administrator/correo-log/ROLLBACK-reenviar-correo.sh`.
+
+## Bancos › Transferencias SINPE MOVIL (migración 0008)
+
+Detecta **solo** los correos de notificación de SINPE MOVIL (ejemplo: `BAC - SINPE <notificaciones@baccredomatic.cr>`, asunto «Notificacion Transaccion SINPE Movil») y los muestra ordenados.
+
+- **Menú**: Bancos › *Transferencias* (`#/bancos/transferencias`: grid con búsqueda libre, rango de fechas de aplicación, rango de monto, "a revisar", paginado, detalle con el texto original) y Bancos › *Configuración* (`#/bancos/configuracion`).
+- **Datos**: tablas `SINPE_CONFIG` (reglas y buzón; contraseña IMAP cifrada con `/etc/lospaticas/smtp.key`, jamás se devuelve por la API: solo "configurada sí/no"), `SINPE_TRANSFERENCIAS` (referencia única) y `SINPE_BUZON_ESTADO` (último UID leído). Migración `db/migrations/0008_bancos_sinpe.sql`; rollback `db/rollback/0008_bancos_sinpe_rollback.sql` (borra los datos).
+- **Reglas** (filtros de remitente/asunto, palabra clave obligatoria «SINPE MOVIL», una regex por campo, formato de fecha, separadores) editables en Configuración, con valores por defecto, *Restaurar valores por defecto* (solo reglas; no toca buzón ni contraseña) y *Probar regla* (pega texto o HTML; no lee buzones ni guarda). Las regex se validan al guardar (deben compilar y tener un grupo de captura). Lógica: `sinpe/sinpe-lib.php`.
+- **Lector**: `sinpe/sinpe-sync.php` (PHP no tiene ext imap; usa `BzImap` de `buzon/buzon-lib.php`: IMAPS, EXAMINE + BODY.PEEK, **nunca borra, mueve ni marca correos**). Avanza por UID (`SINPE_BUZON_ESTADO`), evita duplicados por referencia y por UID, registra en `/var/lib/lospaticas/panel/sinpe-sync.log` y `sinpe-estado.json`. `--eml=archivo` prueba un .eml local sin escribir.
+- **Servicio**: `paticas-sinpe.service` + `paticas-sinpe.timer` (cada 3 min, `flock`). Se instalan **deshabilitados**. Activar cuando el buzón esté configurado: `sudo systemctl enable --now paticas-sinpe.timer`; desactivar: `sudo systemctl disable --now paticas-sinpe.timer`. Unidades de referencia en `sinpe/systemd/`.
+- **API** (`api.php`, requiere sesión; los POST llevan CSRF): `sinpe_estado`, `sinpe_transferencias`, `sinpe_transferencia`, `sinpe_config`, `sinpe_config_guardar`, `sinpe_config_restaurar`, `sinpe_config_probar` (código en `sinpe/api-sinpe.php`).
+
+## Roles (RBAC) del panel
+
+Usuarios y claves siguen siendo los del POS (`dbo.acc_usuarios`, solo lectura). El **rol** se calcula en cada petición a partir del perfil (`acceso`) vigente en la BD. **Todo el mapeo está en `acceso/rbac-lib.php`**:
+
+| Perfil POS (etiqueta POS) | Rol del panel | Acceso |
+|---|---|---|
+| `total` (Administrador) | admin | todo |
+| `parcial` (Especial) | admin — **provisional**, pendiente de confirmar | todo |
+| `caja` (Caja) | cajero | solo Bancos › Transferencias |
+| resto (ventas, mensajería, bodega, especial, eventos…) | — | sin acceso (como antes) |
+
+- `PH_ROL_POR_PERFIL`: perfil → rol. `PH_ROLES`: permisos por rol (`*` = todo). `PH_PERMISO_ACCION`: permiso de cada acción de `api.php`; **toda acción no listada exige `panel.todo` (solo admin)**.
+- Cambiar quién ve qué: editar solo ese archivo (p. ej. agregar `'bancos.config'` a los permisos de `cajero` para que vea Bancos › Configuración). El frontend recibe los permisos del servidor (`sesion`/`login`: `rol`, `rol_etiqueta`, `permisos`).
+- Backend: `api.php` llama `ph_require_permiso($a)` tras validar sesión; `descargar.php` también. Sin permiso → HTTP 403 `{codigo:"permiso"}` y se registra "acceso DENEGADO" en `acciones.log` y `dbo.BITACORA`.
+- Frontend: menú y rutas filtrados por permisos; el cajero aterriza en Bancos › Transferencias; el rol se muestra bajo el usuario.
+
+### Bancos › Transferencias: pestañas y cierres (2026-12-08)
+- La pantalla tiene pestañas: **Transferencias** (grid), **Cierres** (agrupado por fecha de aplicación: fecha, cantidad, total por moneda, total general del rango, expandir un día para ver sus transferencias, exportar CSV) y **Bitácora** (bitácora del lector; solo admin). El cajero ve Transferencias y Cierres.
+- Estado del lector: barra compacta de una línea (solo admin), detalles en tooltip.
+- Paginación visible y fija abajo de la tabla: anterior/siguiente, primera/última, "Página X de Y", "Mostrando a–b de N", filas por página 25/50/100.
+- Filtros en una fila que se acomoda (flex-wrap) sin salirse; las tablas tienen scroll horizontal propio.
+- Endpoint nuevo `sinpe_cierres` (GET; `desde`, `hasta`, `csv=1`). Permiso `bancos.ver` (el que ya tienen admin y cajero).

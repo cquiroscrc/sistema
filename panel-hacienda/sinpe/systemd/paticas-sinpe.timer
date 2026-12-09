@@ -1,0 +1,8 @@
+[Unit]
+Description=Los Paticas Bancos: SINPE MOVIL cada 3 minutos (escalonado)
+[Timer]
+OnCalendar=*-*-* *:01/3:45
+AccuracySec=5s
+Persistent=false
+[Install]
+WantedBy=timers.target
