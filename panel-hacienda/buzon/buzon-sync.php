@@ -10,7 +10,7 @@ declare(strict_types=1);
  *   buzon-sync.php --max=N         limitar mensajes por corrida (por defecto BUZON_MAX_POR_CORRIDA o 300)
  * Configuracion (variables de entorno, desde /etc/lospaticas/buzon-fe.env): IMAP_HOST, IMAP_PORT, IMAP_USER,
  * IMAP_PASS o IMAP_PASS_B64, IMAP_CARPETAS (INBOX | lista separada por comas | *), IMAP_EXCLUIR,
- * BUZON_IGNORAR_EMISORES, BUZON_MAX_POR_CORRIDA, BUZON_MAX_MB, IMAP_VERIFICAR_CERT.
+ * BUZON_IGNORAR_EMISORES, BUZON_MAX_POR_CORRIDA, BUZON_MAX_MB, IMAP_VERIFICAR_CERT, IMAP_SSL_PEER_NAME (opc.).
  */
 date_default_timezone_set('America/Costa_Rica');
 umask(0077);
@@ -24,6 +24,7 @@ $cfg = [
     'propios' => array_filter(array_map('trim', explode(',', $E('BUZON_IGNORAR_EMISORES', '3101090358,310109035837')))),
     'max' => (int)($opt['max'] ?? $E('BUZON_MAX_POR_CORRIDA', '300')), 'max_mb' => (int)$E('BUZON_MAX_MB', '25'),
     'verificar' => $E('IMAP_VERIFICAR_CERT', '1') !== '0',
+    'ssl_peer' => $E('IMAP_SSL_PEER_NAME', ''),
 ];
 $pass = $E('IMAP_PASS');
 if ($pass === '' && $E('IMAP_PASS_B64') !== '') $pass = (string)base64_decode($E('IMAP_PASS_B64'), true);
@@ -222,7 +223,7 @@ try {
     }
     $t0 = microtime(true);
     if (!isset($opt['listar'])) bz_estado(['estado' => 'en curso', 'mensaje' => 'Conectando…', 'inicio' => date('Y-m-d H:i:s'), 'fin' => null, 'config' => $pub]);
-    $im = new BzImap($cfg['host'], $cfg['port'], $cfg['verificar']);
+    $im = new BzImap($cfg['host'], $cfg['port'], $cfg['verificar'], 30, $cfg['ssl_peer']);
     $im->login($cfg['user'], $pass);
     unset($pass);
     $todas = $im->carpetas();

@@ -17,6 +17,16 @@ const BZ_TIPOS = ['FacturaElectronica' => 'FE', 'TiqueteElectronico' => 'TE', 'N
     'ReciboElectronicoPago' => 'REP', 'MensajeHacienda' => 'MH', 'MensajeReceptor' => 'MR'];
 
 /* =========================== Cliente IMAP minimo (solo lectura) =========================== */
+
+/** Nombre TLS para verificar el certificado (peer_name). $override desde IMAP_SSL_PEER_NAME u otra config. */
+function bz_imap_ssl_peer_name(string $host, string $override = ''): string
+{
+    $o = trim($override);
+    if ($o !== '') return $o;
+    if (strcasecmp($host, 'mail.lospaticas.com') === 0) return 'lospaticas.com';
+    return $host;
+}
+
 final class BzImap
 {
     /** @var resource */
@@ -24,11 +34,19 @@ final class BzImap
     private int $tag = 0;
     public array $cap = [];
 
-    public function __construct(string $host, int $port, bool $verify = true, int $timeout = 30)
+    public function __construct(string $host, int $port, bool $verify = true, int $timeout = 30, string $sslPeerName = '')
     {
-        $ctx = stream_context_create(['ssl' => ['verify_peer' => $verify, 'verify_peer_name' => $verify, 'peer_name' => $host, 'SNI_enabled' => true]]);
+        $peer = bz_imap_ssl_peer_name($host, $sslPeerName);
+        $ctx = stream_context_create(['ssl' => ['verify_peer' => $verify, 'verify_peer_name' => $verify, 'peer_name' => $peer, 'SNI_enabled' => true]]);
         $s = @stream_socket_client("ssl://$host:$port", $en, $es, $timeout, STREAM_CLIENT_CONNECT, $ctx);
-        if (!$s) throw new RuntimeException("No se pudo conectar a $host:$port ($es)");
+        if (!$s) {
+            $det = $es !== '' ? $es : ($en !== 0 ? "errno $en" : '');
+            if ($det === '' && $verify) {
+                while ($o = openssl_error_string()) $det = $o;
+                if ($det === '') $det = "verificación TLS fallida (certificado sin nombre «$host»; se usa peer «$peer»)";
+            }
+            throw new RuntimeException("No se pudo conectar a $host:$port ($det)");
+        }
         $this->s = $s;
         stream_set_timeout($this->s, 180);
         $l = $this->line();
