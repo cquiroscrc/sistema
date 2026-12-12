@@ -104,6 +104,17 @@ function lp_smtp_guardar(array $in, string $quien): array
     return ['ok' => true, 'cambios' => $cambios];
 }
 
+
+
+/** peer_name TLS para verificar el certificado (CN/SAN puede ser solo lospaticas.com). */
+function lp_smtp_ssl_peer_name(string $host, string $override = ''): string
+{
+    $o = trim($override);
+    if ($o !== '') return $o;
+    if (in_array(strtolower($host), ['mail.lospaticas.com', 'smtp.lospaticas.com'], true)) return 'lospaticas.com';
+    return $host;
+}
+
 function lp_smtp_cargar_phpmailer(): void
 {
     if (class_exists('PHPMailer\\PHPMailer\\PHPMailer', false)) return;
@@ -129,6 +140,8 @@ function lp_smtp_mailer(?array $cfg = null): \PHPMailer\PHPMailer\PHPMailer
     else { $m->SMTPSecure = ''; $m->SMTPAutoTLS = false; }
     $pw = isset($c['password_plano']) ? (string)$c['password_plano'] : (!empty($c['password']) ? lp_smtp_descifrar((string)$c['password']) : '');
     if ($c['usuario'] !== '' || $pw !== '') { $m->SMTPAuth = true; $m->Username = $c['usuario']; $m->Password = $pw; }
+    $peer = lp_smtp_ssl_peer_name((string)$c['host'], (string)($c['ssl_peer'] ?? ''));
+    $m->SMTPOptions = ['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $peer, 'SNI_enabled' => true]];
     if (!empty($c['remitente'])) $m->setFrom($c['remitente'], (string)($c['remitente_nombre'] ?? ''), false);
     return $m;
 }
