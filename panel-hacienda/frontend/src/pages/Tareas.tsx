@@ -6,6 +6,7 @@ import { Button, Card, CardBody, Input, Modal, Select, useToast } from '../compo
 import RespaldosModal from '../components/RespaldosModal';
 import CajaConfigModal from '../components/CajaConfigModal';
 import CajaTestModal from '../components/CajaTestModal';
+import ActividadesResumen from '../components/ActividadesResumen';
 
 type Accion = 'enable' | 'disable' | 'start';
 export type Horario = {
@@ -309,6 +310,7 @@ export default function Tareas({ onCambio }: { onCambio?: () => void }) {
           {dato('Resultado', `${t.servicio.Result || '—'} (código ${t.servicio.ExecMainStatus ?? '—'})`)}
           {dato('Inicio / fin', <>{t.servicio.ExecMainStartTimestamp || '—'}{t.servicio.ExecMainExitTimestamp ? <><br />{t.servicio.ExecMainExitTimestamp}</> : null}</>)}
         </div>
+        {t.id === 'actividades_comerciales' && <ActividadesResumen corriendo={t.corriendo} />}
         <HorarioEditor tarea={t} onGuardado={() => { cargar(); onCambio?.(); }} />
         <div className="flex flex-wrap gap-3">
           <Button variant="outline" disabled={t.corriendo} onClick={() => { setPalabra(''); setModal({ id: t.id, acc: 'start', nombre: t.nombre }); }}><Zap className="h-4 w-4" />{t.corriendo ? 'En curso' : 'Ejecutar ahora'}</Button>

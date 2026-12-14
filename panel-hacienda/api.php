@@ -7,6 +7,7 @@ require_once __DIR__ . '/db/migrar-lib.php';
 require_once __DIR__ . '/tareas/tareas-lib.php';
 require_once __DIR__ . '/tareas/retencion-lib.php';
 require_once __DIR__ . '/tareas/bitacora-retencion-lib.php';
+require_once __DIR__ . '/tareas/actividades-lib.php';
 require_once __DIR__ . '/correo/correo-lib.php';
 require_once __DIR__ . '/correo/api-correo.php';
 require_once __DIR__ . '/certificados/cert-lib.php';
@@ -67,6 +68,7 @@ try {
         case 'dedata_sync': ph_require_post(); ph_json(api_dedata_sync());
         case 'tareas':   ph_json(api_tareas());
         case 'tarea_log': ph_json(api_tarea_log());
+        case 'actividades_resumen': ph_json(api_actividades_resumen());
         case 'tarea':    ph_require_post(); ph_json(api_tarea());
         case 'tarea_horario': ph_require_post(); ph_json(api_tarea_horario());
         case 'tarea_horario_preview': ph_json(api_tarea_horario_preview());
